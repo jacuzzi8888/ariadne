@@ -7,12 +7,11 @@ the patient's conditions.
 import logging
 from typing import Any
 
-import httpx
+import requests
 from google.adk.tools import ToolContext
 
 logger = logging.getLogger(__name__)
 
-# Fields to request from ClinicalTrials.gov API v2
 CT_FIELDS = (
     "NCTId,BriefTitle,OfficialTitle,OverallStatus,Phase,"
     "Condition,InterventionName,LeadSponsorName,"
@@ -20,7 +19,7 @@ CT_FIELDS = (
 )
 
 
-async def match_clinical_trials(
+def match_clinical_trials(
     patient_summary: str,
     tool_context: ToolContext,
 ) -> dict[str, Any]:
@@ -35,23 +34,21 @@ async def match_clinical_trials(
         dict with status and a list of candidate trials including
         eligibility criteria text.
     """
-    # Extract condition names from the patient summary for search
-    # Simple approach: use the summary as-is for a broad search
     search_query = _extract_search_terms(patient_summary)
 
     logger.info("tool_match_trials query=%s", search_query)
 
     url = "https://clinicaltrials.gov/api/v2/studies"
     params = {
-        "query.cond": search_query,
+        "query.term": search_query,
         "filter.overallStatus": "RECRUITING",
         "pageSize": 10,
         "fields": CT_FIELDS,
     }
+    headers = {"User-Agent": "curl/8.0"}
 
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.get(url, params=params)
+        resp = requests.get(url, params=params, headers=headers, timeout=30)
 
         if resp.status_code != 200:
             logger.warning("ClinicalTrials.gov returned %d", resp.status_code)
@@ -74,7 +71,6 @@ async def match_clinical_trials(
 
         logger.info("tool_match_trials found=%d trials", len(trials))
 
-        # Store trials for later use
         tool_context.state["candidate_trials"] = trials
 
         return {
@@ -97,13 +93,7 @@ async def match_clinical_trials(
 
 
 def _extract_search_terms(patient_summary: str) -> str:
-    """Extract condition-focused search terms from patient summary.
-
-    Simple heuristic: take the summary and use it as the search query.
-    ClinicalTrials.gov's search is flexible enough to handle natural language.
-    """
-    # Remove age/sex details that don't help with condition search
-    # Keep it simple for now — the API handles broad queries well
+    """Extract condition-focused search terms from patient summary."""
     return patient_summary
 
 
@@ -123,28 +113,22 @@ def _parse_study(study: dict) -> dict | None:
         title = id_mod.get("briefTitle", id_mod.get("officialTitle", ""))
         status = status_mod.get("overallStatus", "UNKNOWN")
 
-        # Phase
         phases = design_mod.get("phases", [])
         phase = phases[0] if phases else "NA"
 
-        # Conditions
         conditions = cond_mod.get("conditions", [])
 
-        # Interventions
         interventions_list = int_mod.get("interventions", [])
         interventions = [i.get("name", "") for i in interventions_list]
 
-        # Sponsor
         lead = sponsor_mod.get("leadSponsor", {})
         sponsor = lead.get("name", "")
 
-        # Eligibility criteria (free-text)
         criteria_text = elig_mod.get("eligibilityCriteria", "")
         min_age = elig_mod.get("minimumAge", "")
         max_age = elig_mod.get("maximumAge", "")
         sex = elig_mod.get("sex", "ALL")
 
-        # Split criteria into inclusion/exclusion
         inclusion_text, exclusion_text = _split_criteria(criteria_text)
 
         return {
@@ -172,7 +156,6 @@ def _split_criteria(criteria_text: str) -> tuple[str, str]:
     """Split eligibility criteria into inclusion and exclusion sections."""
     text = criteria_text.strip()
 
-    # Common markers for exclusion section
     exclusion_markers = [
         "\nExclusion Criteria:",
         "\nEXCLUSION CRITERIA:",
@@ -190,7 +173,6 @@ def _split_criteria(criteria_text: str) -> tuple[str, str]:
             exclusion_text = parts[1].strip() if len(parts) > 1 else ""
             break
 
-    # Clean up inclusion header if present
     for header in ["Inclusion Criteria:", "INCLUSION CRITERIA:", "Inclusion criteria:", "Inclusion:"]:
         inclusion_text = inclusion_text.replace(header, "").strip()
 

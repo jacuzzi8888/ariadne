@@ -8,7 +8,7 @@ import json
 import logging
 from typing import Any
 
-import httpx
+import requests
 from google.adk.tools import ToolContext
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ Return ONLY the JSON object. No explanation, no markdown fences.
 """
 
 
-async def query_patient_record(tool_context: ToolContext) -> dict[str, Any]:
+def query_patient_record(tool_context: ToolContext) -> dict[str, Any]:
     """Query the patient's FHIR R4 record and extract a structured PatientState.
 
     Reads fhir_url, fhir_token, patient_id from session state
@@ -76,43 +76,37 @@ async def query_patient_record(tool_context: ToolContext) -> dict[str, Any]:
         "Procedure": [],
     }
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    try:
         # Patient
-        patient = await _get(client, f"{base}/Patient/{patient_id}", headers)
+        patient = _get(f"{base}/Patient/{patient_id}", headers)
         if patient:
             resources["Patient"].append(patient)
 
         # Active conditions
-        conditions = await _search(
-            client,
-            f"{base}/Condition?patient={patient_id}&clinical-status=active",
-            headers,
-        )
+        conditions = _search(f"{base}/Condition?patient={patient_id}&clinical-status=active", headers)
         resources["Condition"] = conditions
 
         # Active medications
-        meds = await _search(
-            client,
-            f"{base}/MedicationStatement?patient={patient_id}&status=active",
-            headers,
-        )
+        meds = _search(f"{base}/MedicationStatement?patient={patient_id}&status=active", headers)
         resources["MedicationStatement"] = meds
 
         # Lab observations
-        obs = await _search(
-            client,
-            f"{base}/Observation?patient={patient_id}&category=laboratory",
-            headers,
-        )
+        obs = _search(f"{base}/Observation?patient={patient_id}&category=laboratory", headers)
         resources["Observation"] = obs
 
         # Procedures
-        procs = await _search(
-            client,
-            f"{base}/Procedure?patient={patient_id}",
-            headers,
-        )
+        procs = _search(f"{base}/Procedure?patient={patient_id}", headers)
         resources["Procedure"] = procs
+
+    except Exception as exc:
+        logger.error("FHIR query failed: %s", exc)
+        return {
+            "status": "error",
+            "error": {
+                "code": "FHIR_QUERY_ERROR",
+                "message": str(exc),
+            },
+        }
 
     logger.info(
         "tool_query_patient patient_id=%s counts=%s",
@@ -120,10 +114,7 @@ async def query_patient_record(tool_context: ToolContext) -> dict[str, Any]:
         {k: len(v) for k, v in resources.items()},
     )
 
-    # Build a summary for the LLM to extract PatientState from
     bundle_json = json.dumps(resources, default=str)
-
-    # Store raw resources for evidence tracing
     tool_context.state["raw_fhir_resources"] = resources
 
     return {
@@ -142,9 +133,9 @@ async def query_patient_record(tool_context: ToolContext) -> dict[str, Any]:
     }
 
 
-async def _get(client: httpx.AsyncClient, url: str, headers: dict) -> dict | None:
+def _get(url: str, headers: dict) -> dict | None:
     try:
-        resp = await client.get(url, headers=headers)
+        resp = requests.get(url, headers=headers, timeout=30)
         if resp.status_code == 200:
             return resp.json()
         logger.warning("FHIR GET %s returned %d", url, resp.status_code)
@@ -153,9 +144,9 @@ async def _get(client: httpx.AsyncClient, url: str, headers: dict) -> dict | Non
     return None
 
 
-async def _search(client: httpx.AsyncClient, url: str, headers: dict) -> list:
+def _search(url: str, headers: dict) -> list:
     try:
-        resp = await client.get(url, headers=headers)
+        resp = requests.get(url, headers=headers, timeout=30)
         if resp.status_code == 200:
             bundle = resp.json()
             entries = bundle.get("entry", [])

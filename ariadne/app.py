@@ -11,6 +11,9 @@ import os
 import logging
 import uuid
 
+from dotenv import load_dotenv
+load_dotenv()
+
 import google.genai.errors as genai_errors
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware

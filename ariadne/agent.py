@@ -10,6 +10,9 @@ This is the root_agent that the ADK framework loads. It defines:
 import logging
 import os
 
+from dotenv import load_dotenv
+load_dotenv()
+
 from google.adk.agents import LlmAgent
 
 from shared.fhir_hook import extract_fhir_context
