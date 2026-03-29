@@ -29,6 +29,9 @@ Returns the Agent Card describing Ariadne's capabilities, skills, and security r
   "url": "https://ariadne-agent-[hash]-uc.a.run.app",
   "version": "1.0.0",
   "protocolVersion": "1.0.0",
+  "defaultInputModes": ["text"],
+  "defaultOutputModes": ["text"],
+  "preferredTransport": "http",
   "capabilities": {
     "streaming": false,
     "pushNotifications": false

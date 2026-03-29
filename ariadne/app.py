@@ -41,6 +41,9 @@ AGENT_CARD = {
     "url": os.environ.get("ARIADNE_AGENT_URL", "http://localhost:8001"),
     "version": "1.0.0",
     "protocolVersion": "1.0.0",
+    "defaultInputModes": ["text"],
+    "defaultOutputModes": ["text"],
+    "preferredTransport": "http",
     "capabilities": {
         "streaming": False,
         "pushNotifications": False,
